@@ -134,3 +134,12 @@ window.addEventListener('keydown', (e) => {
 matchManager.showMenuBackdrop();
 matchManager.setStadiumStyle('AZTECA');
 teamSelect.show();
+
+// Register service worker for installable fullscreen PWA support
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  window.addEventListener('load', () => {
+    void navigator.serviceWorker.register('./sw.js').catch(() => {
+      // Ignore SW registration failures in unsupported contexts
+    });
+  });
+}

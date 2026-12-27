@@ -503,8 +503,7 @@ body {
 .shot-power-cell.on-high { background: #4eff4e; }
 
 .pixel-sprite {
-  image-rendering: pixelated;
-  image-rendering: crisp-edges;
+  image-rendering: auto;
   display: block;
 }
 

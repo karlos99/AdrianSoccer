@@ -1,0 +1,26 @@
+{
+  "name": "Adrian's Soccer Game",
+  "short_name": "Adrian Soccer",
+  "description": "Retro 3D pixel-art arcade soccer featuring all 32 national teams.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
+  "background_color": "#070d18",
+  "theme_color": "#10243e",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
