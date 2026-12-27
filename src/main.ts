@@ -1,8 +1,8 @@
 import './styles/main.css';
 import { SoundEngine } from './audio/SoundEngine';
-import { TEAMS } from './data/teams';
 import { MatchManager } from './game/MatchManager';
-import type { MatchConfig, TeamData } from './types/game';
+import { Tournament } from './game/Tournament';
+import type { MatchConfig } from './types/game';
 import { MatchHUD } from './ui/MatchHUD';
 import { TeamSelectUI } from './ui/TeamSelectUI';
 
@@ -12,8 +12,7 @@ const uiRoot = document.getElementById('ui-root') as HTMLElement;
 const sound = new SoundEngine();
 
 let currentConfig: MatchConfig | null = null;
-let cupRound = 0; // 0 = QF, 1 = SF, 2 = FINAL
-let cupOpponents: TeamData[] = [];
+let tournament: Tournament | null = null;
 
 const matchHud = new MatchHUD(
   uiRoot,
@@ -23,6 +22,7 @@ const matchHud = new MatchHUD(
     matchHud.showPauseModal(matchManager.paused);
   },
   () => {
+    tournament = null;
     matchManager.showMenuBackdrop();
     teamSelect.show();
   },
@@ -41,58 +41,59 @@ const matchManager = new MatchManager(
     if (!currentConfig) return;
     const hName = currentConfig.homeTeam.name.toUpperCase();
     const aName = currentConfig.awayTeam.name.toUpperCase();
-    const summary = `${hName} ${homeScore} — ${awayScore} ${aName}`;
+    const scoreLine = `${hName} ${homeScore} — ${awayScore} ${aName}`;
 
-    if (currentConfig.mode === 'KNOCKOUT_8') {
-      const won = homeScore > awayScore;
-      if (!won && homeScore === awayScore) {
-        // Arcade golden-tiebreaker win on draw or rematch
-        matchHud.showFullTimeModal(
-          'DRAW — REMATCH!',
-          `${summary}<br/>KNOCKOUT TIE REQUIRES A WINNER`,
-          'PLAY REMATCH',
-          () => startConfiguredMatch(currentConfig!)
+    if (currentConfig.mode === 'WORLD_CUP' && tournament) {
+      const wasGroup = tournament.stage === 'GROUP';
+      const result = tournament.recordMatchResult(homeScore, awayScore);
+      const tableHtml = wasGroup ? tournament.renderStandingsHtml() : '';
+      const summary = `${scoreLine}<br/>${result.message}${tableHtml}`;
+
+      if (result.requiresRematch) {
+        matchHud.showFullTimeModal('DRAW — REMATCH!', summary, 'PLAY REMATCH', () =>
+          startConfiguredMatch(currentConfig!)
         );
         return;
       }
-      if (won && cupRound < 2) {
-        cupRound += 1;
-        const roundNames = ['QUARTER-FINAL', 'SEMI-FINAL', 'WORLD CUP FINAL'];
-        const nextConfig: MatchConfig = {
-          ...currentConfig,
-          awayTeam: cupOpponents[cupRound]
-        };
-        matchHud.showFullTimeModal(
-          'ADVANCING!',
-          `${summary}<br/>NEXT: ${roundNames[cupRound]} vs ${nextConfig.awayTeam.name.toUpperCase()}`,
-          `PLAY ${roundNames[cupRound]}`,
-          () => startConfiguredMatch(nextConfig)
-        );
+
+      if (tournament.stage === 'CHAMPION') {
+        matchHud.showFullTimeModal('WORLD CHAMPIONS!', summary, 'NEW WORLD CUP', () => {
+          tournament = new Tournament(currentConfig!.homeTeam);
+          startConfiguredMatch({
+            ...currentConfig!,
+            awayTeam: tournament.getNextOpponent()
+          });
+        });
         return;
       }
-      if (won && cupRound === 2) {
-        matchHud.showFullTimeModal(
-          'WORLD CHAMPIONS!',
-          `${summary}<br/>${hName} LIFTS THE TROPHY!`,
-          'NEW TOURNAMENT',
-          () => {
-            cupRound = 0;
-            startConfiguredMatch(currentConfig!);
-          }
-        );
+
+      if (tournament.stage === 'ELIMINATED') {
+        matchHud.showFullTimeModal('KNOCKED OUT', summary, 'NEW WORLD CUP', () => {
+          tournament = new Tournament(currentConfig!.homeTeam);
+          startConfiguredMatch({
+            ...currentConfig!,
+            awayTeam: tournament.getNextOpponent()
+          });
+        });
         return;
       }
+
+      const nextOpp = tournament.getNextOpponent();
+      const nextCfg: MatchConfig = {
+        ...currentConfig,
+        awayTeam: nextOpp
+      };
       matchHud.showFullTimeModal(
-        'KNOCKED OUT',
-        `${summary}<br/>BETTER LUCK NEXT CUP!`,
-        'RETRY MATCH',
-        () => startConfiguredMatch(currentConfig!)
+        wasGroup ? `GROUP ${tournament.playerTeam.group}` : 'ADVANCING!',
+        summary,
+        `PLAY ${tournament.getStageLabel()}`,
+        () => startConfiguredMatch(nextCfg)
       );
       return;
     }
 
     const title = homeScore > awayScore ? 'VICTORY!' : homeScore < awayScore ? 'FULL TIME' : 'DRAW!';
-    matchHud.showFullTimeModal(title, summary, 'PLAY AGAIN', () => startConfiguredMatch(currentConfig!));
+    matchHud.showFullTimeModal(title, scoreLine, 'PLAY AGAIN', () => startConfiguredMatch(currentConfig!));
   }
 );
 
@@ -106,14 +107,19 @@ const teamSelect = new TeamSelectUI(
   uiRoot,
   sound,
   (cfg) => {
-    if (cfg.mode === 'KNOCKOUT_8') {
-      cupRound = 0;
-      const pool = TEAMS.filter((t) => t.code !== cfg.homeTeam.code).sort(() => Math.random() - 0.5);
-      cupOpponents = [cfg.awayTeam, pool[0], pool[1]];
+    if (cfg.mode === 'WORLD_CUP') {
+      tournament = new Tournament(cfg.homeTeam);
+      startConfiguredMatch({
+        ...cfg,
+        awayTeam: tournament.getNextOpponent()
+      });
+    } else {
+      tournament = null;
+      startConfiguredMatch(cfg);
     }
-    startConfiguredMatch(cfg);
   },
-  (timeOfDay, weather) => matchManager.setAtmosphere(timeOfDay, weather)
+  (timeOfDay, weather) => matchManager.setAtmosphere(timeOfDay, weather),
+  (stadium) => matchManager.setStadiumStyle(stadium)
 );
 
 window.addEventListener('keydown', (e) => {
@@ -126,4 +132,5 @@ window.addEventListener('keydown', (e) => {
 });
 
 matchManager.showMenuBackdrop();
+matchManager.setStadiumStyle('AZTECA');
 teamSelect.show();

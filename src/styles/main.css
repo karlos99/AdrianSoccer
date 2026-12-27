@@ -704,14 +704,50 @@ body {
   position: absolute;
   right: max(18px, env(safe-area-inset-right, 18px));
   bottom: max(54px, env(safe-area-inset-bottom, 54px));
-  display: grid;
-  grid-template-columns: auto auto;
-  grid-template-areas:
-    "dash shoot"
-    "pass shoot";
-  gap: 12px;
-  align-items: end;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 14px;
   pointer-events: none;
+}
+
+.cup-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 10px;
+  font-size: clamp(7px, 0.85vw, 10px);
+}
+
+.cup-table th,
+.cup-table td {
+  padding: 5px 6px;
+  border-bottom: 1px solid rgba(130, 175, 225, 0.3);
+  text-align: center;
+}
+
+.cup-table th:first-child,
+.cup-table td:first-child {
+  text-align: left;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cup-table tr.cup-qual td:last-child {
+  color: #5dff5d;
+}
+
+.cup-table tr.cup-me {
+  background: rgba(255, 207, 51, 0.18);
+  color: #ffe259;
+}
+
+.flag-img-xs {
+  width: 16px;
+  height: 11px;
+  border: 1px solid #fff;
+  image-rendering: pixelated;
+  object-fit: cover;
 }
 
 .touch-btn {

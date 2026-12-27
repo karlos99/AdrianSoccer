@@ -1,5 +1,5 @@
 import * as pc from 'playcanvas';
-import type { TimeOfDay, WeatherType } from '../types/game';
+import type { StadiumId, TimeOfDay, WeatherType } from '../types/game';
 
 export const PITCH_HALF_W = 24; // X: -24 to +24 (48 units wide, goals on left & right)
 export const PITCH_HALF_D = 15; // Z: -15 to +15 (30 units deep)
@@ -226,12 +226,12 @@ function makeGoalNetTexture(device: pc.GraphicsDevice): pc.Texture {
   );
 }
 
-function makeCrowdTexture(device: pc.GraphicsDevice): pc.Texture {
+function makeCrowdTexture(device: pc.GraphicsDevice, paletteOverride?: string[], concreteHex = '#384152'): pc.Texture {
   return makeCanvasTexture(device, 256, 96, (ctx) => {
-    ctx.fillStyle = '#384152';
+    ctx.fillStyle = concreteHex;
     ctx.fillRect(0, 0, 256, 96);
 
-    const shirtPalette = [
+    const shirtPalette = paletteOverride ?? [
       '#f7d117', '#009b3a', '#e63946', '#ffffff',
       '#2ec4b6', '#ff9f1c', '#3a86ff', '#d62828',
       '#74acdf', '#c8102e', '#f36c21'
@@ -436,6 +436,7 @@ export interface StadiumAssets {
   blobShadowMat: pc.StandardMaterial;
   activeRingMat: pc.StandardMaterial;
   setAtmosphere: (timeOfDay: TimeOfDay, weather: WeatherType, dirLight: pc.Entity) => void;
+  setStadiumStyle: (style: StadiumId) => void;
   updateAnimations: (dt: number, time: number, crowdExcitement: number) => void;
   spawnGoalConfetti: (x: number, z: number) => void;
 }
@@ -488,8 +489,9 @@ export function buildStadiumAndPitch(app: pc.Application): StadiumAssets {
   }
 
   // Outer running-track / stadium apron
+  const apronMat = makeFlatMaterial('#235426');
   const apron = new pc.Entity('Apron');
-  apron.addComponent('render', { type: 'plane', material: makeFlatMaterial('#235426') });
+  apron.addComponent('render', { type: 'plane', material: apronMat });
   apron.setLocalScale(76, 1, 56);
   apron.setLocalPosition(0, -0.02, 0);
   root.addChild(apron);
@@ -582,8 +584,32 @@ export function buildStadiumAndPitch(app: pc.Application): StadiumAssets {
   root.addChild(northAds);
 
   // Crowd Stands (two-tier modular stands with animated crowd bounce)
+  // Crowd textures for 4 distinct selectable stadiums (including Estadio Azteca!)
+  const crowdTextures: Record<StadiumId, pc.Texture> = {
+    AZTECA: makeCrowdTexture(
+      app.graphicsDevice,
+      ['#006847', '#008c5e', '#ffffff', '#ce1126', '#f7d117', '#006847', '#ce1126', '#ffffff'],
+      '#3a423e'
+    ),
+    ARENA: makeCrowdTexture(
+      app.graphicsDevice,
+      ['#1d4ed8', '#38bdf8', '#ffffff', '#f8fafc', '#0284c7', '#ffcf33'],
+      '#243045'
+    ),
+    CLASSIC: makeCrowdTexture(
+      app.graphicsDevice,
+      ['#f7d117', '#2563eb', '#e63946', '#ffffff', '#009b3a', '#ff9f1c'],
+      '#4f555e'
+    ),
+    SUNSET: makeCrowdTexture(
+      app.graphicsDevice,
+      ['#8a1538', '#f59e0b', '#fef3c7', '#ffffff', '#c8102e', '#d97706'],
+      '#594138'
+    )
+  };
+
   const crowdMat = new pc.StandardMaterial();
-  crowdMat.diffuseMap = makeCrowdTexture(app.graphicsDevice);
+  crowdMat.diffuseMap = crowdTextures.AZTECA;
   crowdMat.shininess = 2;
   crowdMat.update();
 
@@ -616,19 +642,69 @@ export function buildStadiumAndPitch(app: pc.Application): StadiumAssets {
   flagStrip.setLocalPosition(0, 6.2, -PITCH_HALF_D - 3.3);
   root.addChild(flagStrip);
 
-  // Upper tier & stadium canopy roof
+  // Upper tier & stadium canopy roof (configured per stadium style)
   const upperNorth = new pc.Entity('UpperStandNorth');
   upperNorth.addComponent('render', { type: 'box', material: crowdMat });
-  upperNorth.setLocalScale(58, 4.4, 6.0);
-  upperNorth.setLocalPosition(0, 8.9, -PITCH_HALF_D - 9.2);
+  upperNorth.setLocalScale(58, 5.2, 6.5);
+  upperNorth.setLocalPosition(0, 9.2, -PITCH_HALF_D - 9.2);
   root.addChild(upperNorth);
-  crowdStands.push({ entity: upperNorth, baseY: 8.9 });
+  crowdStands.push({ entity: upperNorth, baseY: 9.2 });
 
   const roofNorth = new pc.Entity('StadiumRoof');
   roofNorth.addComponent('render', { type: 'box', material: roofMat });
-  roofNorth.setLocalScale(62, 0.85, 11.5);
-  roofNorth.setLocalPosition(0, 11.6, -PITCH_HALF_D - 7.8);
+  roofNorth.setLocalScale(64, 0.95, 13.0);
+  roofNorth.setLocalPosition(0, 12.1, -PITCH_HALF_D - 7.4);
   root.addChild(roofNorth);
+
+  const setStadiumStyle = (style: StadiumId) => {
+    crowdMat.diffuseMap = crowdTextures[style];
+    crowdMat.update();
+
+    if (style === 'AZTECA') {
+      // Iconic steep 3-tier Estadio Azteca bowl with monumental overhanging cantilever roof
+      upperNorth.enabled = true;
+      upperNorth.setLocalScale(60, 5.6, 6.6);
+      upperNorth.setLocalPosition(0, 9.4, -PITCH_HALF_D - 9.0);
+      roofNorth.enabled = true;
+      roofNorth.setLocalScale(66, 1.1, 14.2);
+      roofNorth.setLocalPosition(0, 12.6, -PITCH_HALF_D - 7.2);
+      roofMat.diffuse = colorFromHex('#3e4742');
+      apronMat.diffuse = colorFromHex('#1c5928');
+      bannerMat.emissive = new pc.Color(0.24, 0.2, 0.16);
+    } else if (style === 'ARENA') {
+      // Sleek modern blue/white World Arena
+      upperNorth.enabled = true;
+      upperNorth.setLocalScale(58, 4.6, 6.0);
+      upperNorth.setLocalPosition(0, 8.9, -PITCH_HALF_D - 9.2);
+      roofNorth.enabled = true;
+      roofNorth.setLocalScale(62, 0.85, 11.5);
+      roofNorth.setLocalPosition(0, 11.7, -PITCH_HALF_D - 7.6);
+      roofMat.diffuse = colorFromHex('#cbd5e1');
+      apronMat.diffuse = colorFromHex('#1e3a5f');
+      bannerMat.emissive = new pc.Color(0.16, 0.28, 0.42);
+    } else if (style === 'CLASSIC') {
+      // Open-air retro park (wide view of sky & clouds!)
+      upperNorth.enabled = false;
+      roofNorth.enabled = false;
+      apronMat.diffuse = colorFromHex('#2e6b30');
+      bannerMat.emissive = new pc.Color(0.12, 0.12, 0.12);
+    } else {
+      // Warm sandstone/terracotta Sunset Bowl
+      upperNorth.enabled = true;
+      upperNorth.setLocalScale(58, 4.2, 6.2);
+      upperNorth.setLocalPosition(0, 8.6, -PITCH_HALF_D - 9.2);
+      roofNorth.enabled = true;
+      roofNorth.setLocalScale(62, 0.9, 10.5);
+      roofNorth.setLocalPosition(0, 11.2, -PITCH_HALF_D - 8.0);
+      roofMat.diffuse = colorFromHex('#b45309');
+      apronMat.diffuse = colorFromHex('#6b4423');
+      bannerMat.emissive = new pc.Color(0.32, 0.22, 0.1);
+    }
+    roofMat.update();
+    apronMat.update();
+    bannerMat.update();
+  };
+  setStadiumStyle('AZTECA');
 
   // 4 Floodlight Towers with pixel bulb grid
   const towerMat = makeFlatMaterial('#5f6b7a');
@@ -842,5 +918,5 @@ export function buildStadiumAndPitch(app: pc.Application): StadiumAssets {
   activeRingMat.emissive = new pc.Color(1, 1, 1);
   activeRingMat.update();
 
-  return { root, blobShadowMat, activeRingMat, setAtmosphere, updateAnimations, spawnGoalConfetti };
+  return { root, blobShadowMat, activeRingMat, setAtmosphere, setStadiumStyle, updateAnimations, spawnGoalConfetti };
 }

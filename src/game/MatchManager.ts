@@ -6,6 +6,7 @@ import type {
   MatchHudState,
   MatchPhase,
   RadarDot,
+  StadiumId,
   TimeOfDay,
   WeatherType
 } from '../types/game';
@@ -162,6 +163,10 @@ export class MatchManager {
     this.stadium.setAtmosphere(timeOfDay, weather, this.dirLight);
   }
 
+  public setStadiumStyle(style: StadiumId): void {
+    this.stadium.setStadiumStyle(style);
+  }
+
   public getCameraView(): CameraView {
     return this.cameraView;
   }
@@ -175,6 +180,7 @@ export class MatchManager {
   public startMatch(config: MatchConfig): void {
     this.config = config;
     this.setAtmosphere(config.timeOfDay, config.weather);
+    this.setStadiumStyle(config.stadium);
     this.paused = false;
     this.homeScore = 0;
     this.awayScore = 0;
@@ -516,10 +522,7 @@ export class MatchManager {
       }
     } else {
       p.shotCharge = 0;
-      // Switch to defender closest to ball
-      if (input.passJustPressed) {
-        this.switchToClosestHomePlayer();
-      }
+      // Auto-switching handles defender selection automatically — 2-button arcade feel!
       // Slide tackle on defense
       if (input.shootJustPressed) {
         const lungeDir =
@@ -548,23 +551,6 @@ export class MatchManager {
       (input.passJustPressed || input.shootJustPressed)
     ) {
       this.clearFromGoalkeeper(homeGk, true);
-    }
-  }
-
-  private switchToClosestHomePlayer(): void {
-    let best: PlayerEntity | null = null;
-    let bestDist = Infinity;
-    for (const candidate of this.homePlayers) {
-      if (candidate.isGoalkeeper || candidate === this.activePlayer) continue;
-      const d = candidate.getPosition().distance(this.ball.position);
-      if (d < bestDist) {
-        bestDist = d;
-        best = candidate;
-      }
-    }
-    if (best) {
-      this.setActivePlayer(best);
-      this.sound.playMenuBlip(680);
     }
   }
 
@@ -875,12 +861,47 @@ export class MatchManager {
   }
 
   private clearFromGoalkeeper(gk: PlayerEntity, isHome: boolean): void {
-    const clearDir = new pc.Vec3(isHome ? 1 : -1, 0, (Math.random() - 0.5) * 0.65);
+    const mates = isHome ? this.homePlayers : this.awayPlayers;
+    const opps = isHome ? this.awayPlayers : this.homePlayers;
+    const gkPos = gk.getPosition();
+    const attackDir = isHome ? 1 : -1;
+
+    // Pick the MOST OPEN teammate (preferring forward wing/midfield options)
+    let bestMate: PlayerEntity | null = null;
+    let bestScore = -Infinity;
+    for (const mate of mates) {
+      if (mate === gk || mate.isGoalkeeper) continue;
+      const mp = mate.getPosition();
+      let minOppDist = 20;
+      for (const opp of opps) {
+        if (opp.isGoalkeeper) continue;
+        minOppDist = Math.min(minOppDist, opp.getPosition().distance(mp));
+      }
+      const forwardProgress = (mp.x - gkPos.x) * attackDir * 0.12;
+      const score = minOppDist * 2.0 + forwardProgress;
+      if (score > bestScore) {
+        bestScore = score;
+        bestMate = mate;
+      }
+    }
+
+    let clearDir: pc.Vec3;
+    if (bestMate) {
+      const leadTarget = bestMate.getPosition().clone().add(bestMate.velocity.clone().scale(0.22));
+      clearDir = leadTarget.sub(gkPos).normalize();
+    } else {
+      clearDir = new pc.Vec3(attackDir, 0, (Math.random() - 0.5) * 0.5);
+    }
+
     gk.gkHoldTimer = 0;
     gk.stealLockout = 0.55;
     gk.triggerKick();
-    this.ball.kick(clearDir, 21.5, 3.2, 0);
+    this.ball.kick(clearDir, 22.0, 2.2, 0);
     this.sound.playKick(0.8);
+    if (isHome && bestMate) {
+      this.setActivePlayer(bestMate);
+      this.autoSwitchCooldown = 0.55;
+    }
   }
 
   private runGoalkeeperAI(gk: PlayerEntity, isHome: boolean, diffMult: number): void {
@@ -1055,21 +1076,27 @@ export class MatchManager {
     const secs = Math.floor((totalMatchMinutes - mins) * 60);
     const clockDisplay = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 
-    // Project active player world position to normalized screen %
+    // Project active player world position to exact viewport % matching the letterboxed canvas!
     let screenX = 50;
     let screenY = 50;
     let visible = false;
     const cam = this.cameraEntity.camera;
     if (this.activePlayer && cam) {
       const worldPos = this.activePlayer.getPosition().clone();
-      worldPos.y -= 0.1;
+      worldPos.y = 0.05;
       const projected = new pc.Vec3();
       cam.worldToScreen(worldPos, projected);
       const cw = this.app.graphicsDevice.width || 640;
       const ch = this.app.graphicsDevice.height || 360;
-      screenX = (projected.x / cw) * 100;
-      screenY = (projected.y / ch) * 100;
-      visible = projected.z > 0 && screenX > 2 && screenX < 98 && screenY > 5 && screenY < 92;
+      const canvasEl = this.app.graphicsDevice.canvas as HTMLCanvasElement;
+      const rect = canvasEl.getBoundingClientRect();
+      const vw = window.innerWidth || rect.width || 1;
+      const vh = window.innerHeight || rect.height || 1;
+      const px = rect.left + (projected.x / cw) * rect.width;
+      const py = rect.top + (projected.y / ch) * rect.height;
+      screenX = (px / vw) * 100;
+      screenY = (py / vh) * 100;
+      visible = projected.z > 0 && screenX > 2 && screenX < 98 && screenY > 5 && screenY < 94;
     }
 
     const radarDots: RadarDot[] = [

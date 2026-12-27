@@ -2,7 +2,7 @@ import type { SoundEngine } from '../audio/SoundEngine';
 import adrianFaceUrl from '../assets/adrian_face.png';
 import adrianKickingUrl from '../assets/adrian_kicking.png';
 import { getTeamByCode, TEAMS } from '../data/teams';
-import type { Difficulty, MatchConfig, MatchMode, TeamData, TimeOfDay, WeatherType } from '../types/game';
+import type { Difficulty, MatchConfig, MatchMode, StadiumId, TeamData, TimeOfDay, WeatherType } from '../types/game';
 
 function renderPixelPlayerSvg(team: TeamData): string {
   const { primary, secondary, shorts, socks, skinTone, hairColor, striped } = team.kit;
@@ -75,6 +75,7 @@ export class TeamSelectUI {
   private sound: SoundEngine;
   private onStartMatch: (cfg: MatchConfig) => void;
   private onPreviewAtmosphere: (timeOfDay: TimeOfDay, weather: WeatherType) => void;
+  private onPreviewStadium: (stadium: StadiumId) => void;
 
   private p1Code = 'BRA';
   private cpuCode = 'MEX';
@@ -85,17 +86,20 @@ export class TeamSelectUI {
   private mode: MatchMode = 'EXHIBITION';
   private timeOfDay: TimeOfDay = 'DUSK';
   private weather: WeatherType = 'CLEAR';
+  private stadium: StadiumId = 'AZTECA';
 
   public constructor(
     root: HTMLElement,
     sound: SoundEngine,
     onStartMatch: (cfg: MatchConfig) => void,
-    onPreviewAtmosphere: (timeOfDay: TimeOfDay, weather: WeatherType) => void
+    onPreviewAtmosphere: (timeOfDay: TimeOfDay, weather: WeatherType) => void,
+    onPreviewStadium: (stadium: StadiumId) => void
   ) {
     this.root = root;
     this.sound = sound;
     this.onStartMatch = onStartMatch;
     this.onPreviewAtmosphere = onPreviewAtmosphere;
+    this.onPreviewStadium = onPreviewStadium;
   }
 
   public show(): void {
@@ -169,7 +173,7 @@ export class TeamSelectUI {
               <div class="grid-controls-row">
                 <button class="arcade-btn" id="btn-page">${this.page === 0 ? 'GROUPS A–D (1/2)' : 'GROUPS E–H (2/2)'}</button>
                 <button class="arcade-btn" id="btn-picker">PICKING: ${this.pickingFor}</button>
-                <button class="arcade-btn" id="btn-mode">${this.mode === 'EXHIBITION' ? 'QUICK MATCH' : '8-TEAM CUP'}</button>
+                <button class="arcade-btn" id="btn-mode">${this.mode === 'EXHIBITION' ? 'QUICK MATCH' : 'WORLD CUP (32)'}</button>
               </div>
             </div>
           </div>
@@ -194,8 +198,9 @@ export class TeamSelectUI {
         </div>
 
         <div class="ts-footer">
+          <button class="arcade-btn" id="btn-stadium">STADIUM: ${this.stadium}</button>
           <button class="arcade-btn" id="btn-sky">SKY: ${this.timeOfDay}</button>
-          <button class="arcade-btn" id="btn-wx">WEATHER: ${this.weather}</button>
+          <button class="arcade-btn" id="btn-wx">WX: ${this.weather}</button>
           <button class="arcade-btn" id="btn-time">TIME: ${this.halfMinutes}M</button>
           <button class="arcade-btn" id="btn-diff">${this.difficulty}</button>
           <button class="arcade-btn primary" id="btn-kickoff">[START] KICK OFF!</button>
@@ -240,7 +245,16 @@ export class TeamSelectUI {
     this.root.querySelector('#btn-mode')?.addEventListener('click', () => {
       this.sound.unlock();
       this.sound.playMenuBlip(600);
-      this.mode = this.mode === 'EXHIBITION' ? 'KNOCKOUT_8' : 'EXHIBITION';
+      this.mode = this.mode === 'EXHIBITION' ? 'WORLD_CUP' : 'EXHIBITION';
+      this.render();
+    });
+
+    this.root.querySelector('#btn-stadium')?.addEventListener('click', () => {
+      this.sound.unlock();
+      this.sound.playMenuBlip(560);
+      const order: StadiumId[] = ['AZTECA', 'ARENA', 'CLASSIC', 'SUNSET'];
+      this.stadium = order[(order.indexOf(this.stadium) + 1) % order.length];
+      this.onPreviewStadium(this.stadium);
       this.render();
     });
 
@@ -287,7 +301,8 @@ export class TeamSelectUI {
         difficulty: this.difficulty,
         mode: this.mode,
         timeOfDay: this.timeOfDay,
-        weather: this.weather
+        weather: this.weather,
+        stadium: this.stadium
       });
     });
   }

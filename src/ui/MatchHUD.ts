@@ -133,13 +133,12 @@ export class MatchHUD {
           <span id="hud-goal-text"></span>
         </div>
 
-        <!-- Mobile On-Screen Touch Controls -->
+        <!-- Mobile On-Screen Touch Controls (2-Button Arcade + Auto-Switch) -->
         <div class="touch-controls" id="hud-touch-controls" style="display:${this.touchEnabled ? 'block' : 'none'};">
           <div class="touch-joystick-zone" id="touch-joystick">
             <div class="touch-joystick-nub" id="touch-joystick-nub"></div>
           </div>
           <div class="touch-actions-zone">
-            <button class="touch-btn touch-btn-dash" id="touch-btn-dash">DASH</button>
             <button class="touch-btn touch-btn-pass" id="touch-btn-pass">PASS</button>
             <button class="touch-btn touch-btn-shoot" id="touch-btn-shoot">SHOOT</button>
           </div>
@@ -372,7 +371,8 @@ export class MatchHUD {
     }
 
     if (this.touchPassBtn && this.touchShootBtn) {
-      this.touchPassBtn.textContent = state.activePlayer.hasBall ? 'PASS' : 'SWITCH';
+      this.touchPassBtn.textContent = 'PASS';
+      this.touchPassBtn.style.opacity = state.activePlayer.hasBall ? '0.92' : '0.45';
       this.touchShootBtn.textContent = state.activePlayer.hasBall ? 'SHOOT' : 'TACKLE';
     }
 

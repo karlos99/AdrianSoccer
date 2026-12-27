@@ -28,10 +28,11 @@ export interface TeamData {
 }
 
 export type Difficulty = 'EASY' | 'NORMAL' | 'HARD';
-export type MatchMode = 'EXHIBITION' | 'KNOCKOUT_8';
+export type MatchMode = 'EXHIBITION' | 'WORLD_CUP';
 export type TimeOfDay = 'DAY' | 'DUSK' | 'NIGHT';
 export type WeatherType = 'CLEAR' | 'RAIN' | 'SNOW';
 export type CameraView = 'BROADCAST' | 'CLOSE' | 'HIGH' | 'ENDLINE';
+export type StadiumId = 'AZTECA' | 'ARENA' | 'CLASSIC' | 'SUNSET';
 
 export interface MatchConfig {
   homeTeam: TeamData;
@@ -41,6 +42,7 @@ export interface MatchConfig {
   mode: MatchMode;
   timeOfDay: TimeOfDay;
   weather: WeatherType;
+  stadium: StadiumId;
 }
 
 export type AIState = 'CHASE_BALL' | 'SUPPORT_RUN' | 'GOALKEEPER' | 'STUNNED' | 'CELEBRATE';
