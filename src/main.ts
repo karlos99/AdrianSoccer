@@ -20,7 +20,6 @@ const matchHud = new MatchHUD(
   sound,
   () => {
     matchManager.paused = !matchManager.paused;
-    sound.setCrowdAmbience(matchManager.paused ? 0 : 0.065);
     matchHud.showPauseModal(matchManager.paused);
   },
   () => {
