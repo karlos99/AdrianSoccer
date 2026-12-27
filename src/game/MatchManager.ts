@@ -45,6 +45,7 @@ export class MatchManager {
   private cameraView: CameraView = 'BROADCAST';
   private worldTime = 0;
   private autoSwitchCooldown = 0;
+  private aftertouchTimer = 0;
 
   // Match flow state
   private phase: MatchPhase = 'PRE_KICKOFF';
@@ -146,6 +147,7 @@ export class MatchManager {
   }
 
   public showMenuBackdrop(): void {
+    this.sound.setCrowdActive(false);
     this.clearPlayers();
     this.config = null;
     this.ball.resetCenter();
@@ -188,6 +190,7 @@ export class MatchManager {
     this.resetForKickoff('home');
     this.phase = 'PRE_KICKOFF';
     this.phaseTimer = 1.25;
+    this.sound.setCrowdActive(true);
     this.sound.playWhistle(false);
   }
 
@@ -280,15 +283,40 @@ export class MatchManager {
       mz /= len;
     }
 
-    const passDown = this.keys.has('KeyJ') || this.keys.has('KeyZ') || this.touchPass;
-    const shootDown =
+    let passDown = this.keys.has('KeyJ') || this.keys.has('KeyZ') || this.touchPass;
+    let shootDown =
       this.keys.has('KeyK') || this.keys.has('KeyX') || this.keys.has('Space') || this.touchShoot;
-    const sprint =
+    let sprint =
       this.keys.has('ShiftLeft') ||
       this.keys.has('ShiftRight') ||
       this.keys.has('KeyL') ||
       this.keys.has('KeyC') ||
       this.touchSprint;
+
+    // Web Gamepad API support (Super Sidekicks / modern diamond layout)
+    const gamepads = navigator.getGamepads?.();
+    const gp = gamepads ? Array.from(gamepads).find((g) => g && g.connected) : null;
+    if (gp) {
+      const deadzone = 0.22;
+      const ax0 = Math.abs(gp.axes[0] ?? 0) > deadzone ? (gp.axes[0] ?? 0) : 0;
+      const ax1 = Math.abs(gp.axes[1] ?? 0) > deadzone ? (gp.axes[1] ?? 0) : 0;
+      let gx = ax0;
+      let gz = ax1;
+      if (gp.buttons[14]?.pressed) gx -= 1; // D-pad Left
+      if (gp.buttons[15]?.pressed) gx += 1; // D-pad Right
+      if (gp.buttons[12]?.pressed) gz -= 1; // D-pad Up
+      if (gp.buttons[13]?.pressed) gz += 1; // D-pad Down
+      if (Math.hypot(gx, gz) > 0.1) {
+        const gLen = Math.hypot(gx, gz);
+        mx = gx / Math.max(1, gLen);
+        mz = gz / Math.max(1, gLen);
+      }
+      if (gp.buttons[0]?.pressed) passDown = true; // A / Cross = Pass / Switch
+      if (gp.buttons[2]?.pressed) shootDown = true; // X / Square = Shoot / Tackle
+      if (gp.buttons[1]?.pressed || gp.buttons[5]?.pressed || gp.buttons[7]?.pressed) {
+        sprint = true; // B / RB / RT = Dash
+      }
+    }
 
     const passJustPressed = passDown && !this.prevPassDown;
     const shootJustPressed = shootDown && !this.prevShootDown;
@@ -323,6 +351,7 @@ export class MatchManager {
 
     if (this.paused) return;
     if (this.autoSwitchCooldown > 0) this.autoSwitchCooldown = Math.max(0, this.autoSwitchCooldown - dt);
+    if (this.aftertouchTimer > 0) this.aftertouchTimer = Math.max(0, this.aftertouchTimer - dt);
 
     if (this.hitstopTimer > 0) {
       this.hitstopTimer -= dt;
@@ -503,6 +532,23 @@ export class MatchManager {
         this.ball.spawnDust(pos.x, 0, pos.z, 6, 3.0);
       }
     }
+
+    // Sensible Soccer-style aftertouch curve right after shooting!
+    if (!this.ball.owner && this.aftertouchTimer > 0 && Math.abs(input.moveZ) > 0.15) {
+      this.ball.spinCurve += input.moveZ * 10.5 * dt;
+      this.ball.spinCurve = Math.max(-7.5, Math.min(7.5, this.ball.spinCurve));
+    }
+
+    // Allow player to immediately punt if our home goalkeeper is holding the ball
+    const homeGk = this.homePlayers[0];
+    if (
+      homeGk &&
+      this.ball.owner === homeGk &&
+      homeGk.gkHoldTimer < 0.9 &&
+      (input.passJustPressed || input.shootJustPressed)
+    ) {
+      this.clearFromGoalkeeper(homeGk, true);
+    }
   }
 
   private switchToClosestHomePlayer(): void {
@@ -623,6 +669,9 @@ export class MatchManager {
     p.triggerKick();
     p.stealLockout = 0.28;
     this.ball.kick(shotDir, speed, lift, curve);
+    if (p.side === 'home') {
+      this.aftertouchTimer = 0.55;
+    }
     this.sound.playKick(0.55 + effectiveCharge * 0.45);
 
     if (effectiveCharge >= 0.78) {
@@ -641,10 +690,13 @@ export class MatchManager {
       const ownGoalX = isHome ? -PITCH_HALF_W + 2.2 : PITCH_HALF_W - 2.2;
       const teamHasBall = this.ball.owner?.side === teamSide;
 
-      // IMPORTANT: Only assign a ball chaser when our team does NOT own the ball!
-      // This stops teammates from trailing behind our own ball carrier on offense.
+      // IMPORTANT: Only assign a ball chaser when our team does NOT own the ball AND
+      // the opposing goalkeeper is NOT holding it!
+      const oppGkHolding = Boolean(
+        this.ball.owner && this.ball.owner.isGoalkeeper && this.ball.owner.side !== teamSide
+      );
       let chaser: PlayerEntity | null = null;
-      if (!teamHasBall) {
+      if (!teamHasBall && !oppGkHolding) {
         let minDist = Infinity;
         for (const pl of players) {
           if (pl.isGoalkeeper || pl === this.activePlayer) continue;
@@ -758,6 +810,11 @@ export class MatchManager {
               );
               targetZ = bz > 2 ? -3.5 : bz < -2 ? 3.5 : 2.5;
             }
+          } else if (oppGkHolding) {
+            // Back off cleanly outside the opponent penalty box while their GK holds the ball
+            const retreatX = isHome ? PITCH_HALF_W - 14.5 : -PITCH_HALF_W + 14.5;
+            targetX = retreatX + (pl.index <= 2 ? -attackDir * 5.0 : 0);
+            targetZ = pl.homeAnchor.z * 0.9;
           } else {
             // Defensive marking: stay goal-side between assigned attacker and own goal!
             const markTarget = attackersToMark[markIdx % Math.max(1, attackersToMark.length)];
@@ -817,9 +874,29 @@ export class MatchManager {
     updateSide(this.awayPlayers, this.homePlayers, false);
   }
 
+  private clearFromGoalkeeper(gk: PlayerEntity, isHome: boolean): void {
+    const clearDir = new pc.Vec3(isHome ? 1 : -1, 0, (Math.random() - 0.5) * 0.65);
+    gk.gkHoldTimer = 0;
+    gk.stealLockout = 0.55;
+    gk.triggerKick();
+    this.ball.kick(clearDir, 21.5, 3.2, 0);
+    this.sound.playKick(0.8);
+  }
+
   private runGoalkeeperAI(gk: PlayerEntity, isHome: boolean, diffMult: number): void {
     const goalX = isHome ? -PITCH_HALF_W + 1.4 : PITCH_HALF_W - 1.4;
     const pos = gk.getPosition();
+
+    // If holding the caught ball, stand tall briefly and then punt upfield
+    if (this.ball.owner === gk) {
+      gk.velocity.set(0, 0, 0);
+      gk.facing.set(isHome ? 1 : -1, 0, 0);
+      if (gk.gkHoldTimer <= 0) {
+        this.clearFromGoalkeeper(gk, isHome);
+      }
+      return;
+    }
+
     const targetZ = Math.max(-3.0, Math.min(3.0, this.ball.position.z * 0.62));
     const dz = targetZ - pos.z;
     const dx = goalX - pos.x;
@@ -841,11 +918,11 @@ export class MatchManager {
   private handleBallOwnershipAndTackles(): void {
     const allPlayers = [...this.homePlayers, ...this.awayPlayers];
 
-    // Check slide tackle hits against ball owner
+    // Check slide tackle hits against ball owner (goalkeepers holding ball are protected!)
     for (const tackler of allPlayers) {
       if (tackler.tackleTimer <= 0) continue;
       for (const target of allPlayers) {
-        if (target.side === tackler.side || target.stunTimer > 0) continue;
+        if (target.side === tackler.side || target.stunTimer > 0 || target.isGoalkeeper) continue;
         if (tackler.getPosition().distance(target.getPosition()) < 1.3) {
           target.stunTimer = 0.95;
           target.stealLockout = 1.0;
@@ -860,7 +937,7 @@ export class MatchManager {
       }
     }
 
-    // Ball capture / goalkeeper parry
+    // Ball capture / goalkeeper catch
     if (this.ball.position.y > 1.85) return;
 
     const ballSpeed = Math.hypot(this.ball.velocity.x, this.ball.velocity.z);
@@ -869,15 +946,16 @@ export class MatchManager {
       const dist = pl.getPosition().distance(this.ball.position);
 
       if (pl.isGoalkeeper) {
+        if (this.ball.owner) continue;
         // Saveable keeper: tighter radius and cannot catch blazing corner shots high or wide
         const canReachHeight = this.ball.position.y < 1.45;
         const tooFastCorner = ballSpeed > 27 && Math.abs(this.ball.position.z - pl.getPosition().z) > 0.55;
-        if (canReachHeight && !tooFastCorner && dist < 0.92) {
-          const clearDir = new pc.Vec3(pl.side === 'home' ? 1 : -1, 0, (Math.random() - 0.5) * 0.7);
-          pl.triggerKick();
-          pl.stealLockout = 0.45;
-          this.ball.kick(clearDir, 18.5, 2.6, 0);
-          this.sound.playKick(0.7);
+        if (canReachHeight && !tooFastCorner && dist < 0.96) {
+          // Catch and hold cleanly before clearing!
+          this.ball.owner = pl;
+          pl.gkHoldTimer = 1.15;
+          pl.velocity.set(0, 0, 0);
+          this.sound.playCatch();
           return;
         }
         continue;

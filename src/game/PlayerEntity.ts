@@ -130,6 +130,7 @@ export class PlayerEntity {
   public tackleTimer = 0;
   public tackleCooldown = 0;
   public diveTimer = 0;
+  public gkHoldTimer = 0;
   public tackleDir = new pc.Vec3();
   public stealLockout = 0;
   public isControlled = false;
@@ -321,6 +322,7 @@ export class PlayerEntity {
     this.kickAnimTimer = 0;
     this.tackleTimer = 0;
     this.diveTimer = 0;
+    this.gkHoldTimer = 0;
     this.shotCharge = 0;
     this.stamina = 1.0;
     this.facing.set(this.side === 'home' ? 1 : -1, 0, 0);
@@ -368,6 +370,7 @@ export class PlayerEntity {
     if (this.tackleTimer > 0) this.tackleTimer = Math.max(0, this.tackleTimer - dt);
     if (this.tackleCooldown > 0) this.tackleCooldown = Math.max(0, this.tackleCooldown - dt);
     if (this.diveTimer > 0) this.diveTimer = Math.max(0, this.diveTimer - dt);
+    if (this.gkHoldTimer > 0) this.gkHoldTimer = Math.max(0, this.gkHoldTimer - dt);
     if (this.stealLockout > 0) this.stealLockout = Math.max(0, this.stealLockout - dt);
 
     // Move entity

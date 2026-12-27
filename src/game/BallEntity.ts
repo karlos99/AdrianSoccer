@@ -136,13 +136,14 @@ export class BallEntity {
     }
 
     if (this.owner) {
-      // Magnetic dribble: anchor slightly ahead of owner's feet along facing vector
+      // Magnetic dribble (or held in goalkeeper's hands!)
       const ownerPos = this.owner.getPosition();
-      const targetX = ownerPos.x + this.owner.facing.x * 0.72;
-      const targetZ = ownerPos.z + this.owner.facing.z * 0.72;
+      const holdOffset = this.owner.isGoalkeeper ? 0.52 : 0.72;
+      const targetX = ownerPos.x + this.owner.facing.x * holdOffset;
+      const targetZ = ownerPos.z + this.owner.facing.z * holdOffset;
       this.position.x += (targetX - this.position.x) * Math.min(1, dt * 20);
       this.position.z += (targetZ - this.position.z) * Math.min(1, dt * 20);
-      this.position.y = this.radius;
+      this.position.y = this.owner.isGoalkeeper ? 1.05 : this.radius;
       this.velocity.copy(this.owner.velocity);
       this.spinCurve = 0;
       this.lastTouchSide = this.owner.side;
