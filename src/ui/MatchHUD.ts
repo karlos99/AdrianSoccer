@@ -203,6 +203,7 @@ export class MatchHUD {
     });
     this.root.querySelector('#btn-mute')?.addEventListener('click', (e) => {
       this.sound.muted = !this.sound.muted;
+      this.sound.syncMute();
       (e.currentTarget as HTMLButtonElement).textContent = this.sound.muted ? 'MUTE' : 'SFX';
     });
 

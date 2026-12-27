@@ -26,6 +26,7 @@ export class BallEntity {
   public spinCurve = 0; // lateral curve acceleration
   public owner: PlayerEntity | null = null;
   public lastTouchSide: 'home' | 'away' | null = null;
+  public aftertouchTimer = 0;
 
   private readonly radius = 0.34;
   private particles: DustParticle[] = [];
@@ -106,11 +107,22 @@ export class BallEntity {
     }
   }
 
-  public kick(dir: pc.Vec3, speed: number, lift: number, curve = 0): void {
+  public applyAftertouch(dirX: number, dirZ: number, dt: number): void {
+    if (this.owner || this.aftertouchTimer <= 0) return;
+    this.aftertouchTimer = Math.max(0, this.aftertouchTimer - dt);
+    if (Math.hypot(dirX, dirZ) > 0.1) {
+      // Sensible Soccer mid-flight curve control!
+      this.velocity.z += dirZ * 10.5 * dt;
+      this.velocity.x += dirX * 4.5 * dt;
+    }
+  }
+
+  public kick(dir: pc.Vec3, speed: number, lift: number, curve = 0, allowAftertouch = false): void {
     this.owner = null;
     const norm = dir.clone().normalize();
     this.velocity.set(norm.x * speed, lift, norm.z * speed);
     this.spinCurve = curve;
+    this.aftertouchTimer = allowAftertouch ? 0.45 : 0;
     this.spawnDust(this.position.x, 0.1, this.position.z, 5, 3.2);
   }
 
@@ -136,8 +148,22 @@ export class BallEntity {
     }
 
     if (this.owner) {
-      // Magnetic dribble: anchor slightly ahead of owner's feet along facing vector
       const ownerPos = this.owner.getPosition();
+      if (this.owner.isGoalkeeper && this.owner.gkHoldTimer > 0) {
+        // Goalie holds ball up securely in gloves before clearing
+        this.position.set(
+          ownerPos.x + this.owner.facing.x * 0.52,
+          1.12,
+          ownerPos.z + this.owner.facing.z * 0.52
+        );
+        this.velocity.set(0, 0, 0);
+        this.spinCurve = 0;
+        this.lastTouchSide = this.owner.side;
+        this.syncTransforms();
+        return;
+      }
+
+      // Magnetic dribble: anchor slightly ahead of owner's feet along facing vector
       const targetX = ownerPos.x + this.owner.facing.x * 0.72;
       const targetZ = ownerPos.z + this.owner.facing.z * 0.72;
       this.position.x += (targetX - this.position.x) * Math.min(1, dt * 20);
